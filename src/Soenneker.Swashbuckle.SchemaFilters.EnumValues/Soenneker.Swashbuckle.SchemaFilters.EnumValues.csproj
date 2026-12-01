@@ -46,7 +46,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Extensions.Enumerable" Version="11.0.707" />
+        <PackageReference Include="Soenneker.Extensions.Enumerable" Version="11.0.708" />
         <PackageReference Include="Swashbuckle.AspNetCore.SwaggerGen" Version="11.0.1" />
     </ItemGroup>
 </Project>
