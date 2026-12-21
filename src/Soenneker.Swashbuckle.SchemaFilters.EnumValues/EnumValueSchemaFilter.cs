@@ -88,8 +88,26 @@ public sealed class EnumValueSchemaFilter : ISchemaFilter
         if (!type.GetCustomAttributesData().Any(attribute => attribute.AttributeType.Name.StartsWith("EnumValueAttribute", StringComparison.Ordinal)))
             return null!;
 
-        return type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
-            .Where(field => field.FieldType == type).ToArray();
+        FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
+        int count = 0;
+        foreach (FieldInfo field in fields)
+        {
+            if (field.FieldType == type)
+                count++;
+        }
+        if (count == fields.Length)
+            return fields;
+        if (count == 0)
+            return [];
+
+        var matches = new FieldInfo[count];
+        int index = 0;
+        foreach (FieldInfo field in fields)
+        {
+            if (field.FieldType == type)
+                matches[index++] = field;
+        }
+        return matches;
     }
 
 }
