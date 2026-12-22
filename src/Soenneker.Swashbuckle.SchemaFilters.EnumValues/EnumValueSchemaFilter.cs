@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -68,7 +69,8 @@ public sealed class EnumValueSchemaFilter : ISchemaFilter
         if (!type.IsClass)
             return null;
 
-        FieldInfo[]? fields = _fields.GetValue(type, DiscoverFields);
+        if (!_fields.TryGetValue(type, out FieldInfo[]? fields))
+            fields = _fields.GetValue(type, DiscoverFields);
         if (fields is null)
             return null;
 
@@ -85,29 +87,62 @@ public sealed class EnumValueSchemaFilter : ISchemaFilter
     [RequiresUnreferencedCode("Runtime schema discovery requires preserved enum fields.")]
     private static FieldInfo[] DiscoverFields(Type type)
     {
-        if (!type.GetCustomAttributesData().Any(attribute => attribute.AttributeType.Name.StartsWith("EnumValueAttribute", StringComparison.Ordinal)))
-            return null!;
-
-        FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
-        int count = 0;
-        foreach (FieldInfo field in fields)
+        IList<CustomAttributeData> attributes = type.GetCustomAttributesData();
+        for (int i = 0, count = attributes.Count; i < count; i++)
         {
-            if (field.FieldType == type)
-                count++;
+            string name = attributes[i].AttributeType.Name;
+            if (name.StartsWith("EnumValueAttribute", StringComparison.Ordinal))
+                return GetEnumFields(type);
         }
-        if (count == fields.Length)
-            return fields;
-        if (count == 0)
-            return [];
 
-        var matches = new FieldInfo[count];
-        int index = 0;
-        foreach (FieldInfo field in fields)
-        {
-            if (field.FieldType == type)
-                matches[index++] = field;
-        }
-        return matches;
+        return null!;
     }
 
+    [RequiresUnreferencedCode("Runtime schema discovery requires preserved enum fields.")]
+    private static FieldInfo[] GetEnumFields(Type type)
+    {
+        FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
+        int firstOther = 0;
+        while (firstOther < fields.Length && fields[firstOther].FieldType == type)
+            firstOther++;
+        if (firstOther == fields.Length)
+            return fields;
+
+        // Remember matches after the first unrelated field without retaining unrelated metadata.
+        int remaining = fields.Length - firstOther - 1;
+        if (remaining == 0)
+            return firstOther == 0 ? [] : fields[..firstOther];
+
+        if (remaining <= 256)
+            return SelectFields(fields, type, firstOther, stackalloc int[remaining]);
+
+        int[] indices = ArrayPool<int>.Shared.Rent(remaining);
+        try
+        {
+            return SelectFields(fields, type, firstOther, indices);
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(indices);
+        }
+    }
+
+    private static FieldInfo[] SelectFields(FieldInfo[] fields, Type type, int firstOther, Span<int> indices)
+    {
+        int count = 0;
+        for (int i = firstOther + 1; i < fields.Length; i++)
+        {
+            if (fields[i].FieldType == type)
+                indices[count++] = i;
+        }
+
+        if (count == 0)
+            return firstOther == 0 ? [] : fields[..firstOther];
+
+        var matches = new FieldInfo[firstOther + count];
+        fields.AsSpan(0, firstOther).CopyTo(matches);
+        for (int i = 0; i < count; i++)
+            matches[firstOther + i] = fields[indices[i]];
+        return matches;
+    }
 }
